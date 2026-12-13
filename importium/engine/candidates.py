@@ -30,20 +30,31 @@ class Candidate:
     predicted: tuple[str, ...] = ()
     #: normalized vote share of the prediction fill (``predicted[0]``), if any
     prediction_score: float | None = None
+    #: indices of postings whose account was set by a review selection
+    #: (``with_unknown_accounts``); they stay editable, so an account chosen
+    #: during review can be changed again — not just FIXME/predicted ones
+    edited: tuple[int, ...] = ()
 
     def has_unknown_posting(self) -> bool:
-        return any(self._is_unknown(posting.account) for posting in self.entry.postings)
+        return any(
+            self._is_unknown(index, posting.account)
+            for index, posting in enumerate(self.entry.postings)
+        )
 
-    def _is_unknown(self, account: str) -> bool:
-        """FIXME postings and prediction-filled postings are both editable."""
-        return account.startswith("Expenses:FIXME") or account in self.predicted
+    def _is_unknown(self, index: int, account: str) -> bool:
+        """FIXME, prediction-filled and review-chosen postings are editable."""
+        return (
+            account.startswith("Expenses:FIXME")
+            or account in self.predicted
+            or index in self.edited
+        )
 
     def unknown_posting_accounts(self) -> list[str]:
-        """Accounts of the editable (FIXME or predicted) postings, in order."""
+        """Accounts of the editable postings, in posting order."""
         return [
             posting.account
-            for posting in self.entry.postings
-            if self._is_unknown(posting.account)
+            for index, posting in enumerate(self.entry.postings)
+            if self._is_unknown(index, posting.account)
         ]
 
     def with_entry(self, entry: data.Transaction) -> Candidate:
@@ -51,11 +62,20 @@ class Candidate:
         return replace(self, entry=entry)
 
     def with_unknown_accounts(self, chosen: list[str]) -> Candidate:
-        """Copy with each editable (FIXME/predicted) posting renamed (pure).
+        """Copy with each editable posting renamed (pure).
 
         ``chosen`` must contain one name per editable posting, in order.
+        The renamed postings are recorded in ``edited``, so a name chosen
+        during review stays editable and can be changed again.
         """
-        return self.with_entry(set_unknown_accounts(self.entry, chosen, self.predicted))
+        indices = tuple(
+            index
+            for index, posting in enumerate(self.entry.postings)
+            if self._is_unknown(index, posting.account)
+        )
+        entry = set_unknown_accounts(self.entry, chosen, self.predicted, indices)
+        merged = tuple(sorted(set(self.edited) | set(indices)))
+        return replace(self, entry=entry, edited=merged)
 
     def with_header(
         self, payee: str, narration: str, tags: str, links: str
@@ -123,21 +143,27 @@ def set_unknown_accounts(
     entry: data.Transaction,
     accounts: list[str],
     predicted: tuple[str, ...] = (),
+    edited: tuple[int, ...] = (),
 ) -> data.Transaction:
     """Replace each editable posting's account with the given names.
 
-    Editable means ``Expenses:FIXME`` or one of the predictor-filled accounts
-    (``predicted``). Pure. ``accounts`` must contain one name per editable
-    posting, in order.
+    Editable means ``Expenses:FIXME``, one of the predictor-filled accounts
+    (``predicted``) or a posting at an index in ``edited`` (a name chosen
+    during review stays changeable). Pure. ``accounts`` must contain one
+    name per editable posting, in order.
     """
 
-    def is_unknown(account: str) -> bool:
-        return account.startswith("Expenses:FIXME") or account in predicted
+    def is_unknown(index: int, account: str) -> bool:
+        return (
+            account.startswith("Expenses:FIXME")
+            or account in predicted
+            or index in edited
+        )
 
     new_postings = []
     unknown_i = 0
-    for posting in entry.postings:
-        if is_unknown(posting.account):
+    for index, posting in enumerate(entry.postings):
+        if is_unknown(index, posting.account):
             posting = posting._replace(account=accounts[unknown_i])
             unknown_i += 1
         new_postings.append(posting)

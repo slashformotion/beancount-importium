@@ -634,6 +634,58 @@ class ReviewAppTest(unittest.IsolatedAsyncioTestCase):
         assert accepted.entry.postings[1].account == "Expenses:Groceries"
         assert accepted.predicted == ("Expenses:Coffee",)  # provenance kept
 
+    async def test_chosen_account_can_be_changed_again(self) -> None:
+        """An account chosen via `a` is not final: `a` reopens the selector
+        for it and a new choice replaces it."""
+        app = ReviewApp(_candidates(1), ACCOUNTS)
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.press("a")
+            await pilot.press("c", "o", "f", "tab", "enter", "enter")  # → Coffee
+            assert not app.select_active
+            assert "Expenses:Coffee" in _rendered(app.query_one("#tx-text", Static))
+            await pilot.press("a")  # the chosen account is editable again
+            assert app.select_active, "a chosen account must be changeable"
+            await pilot.press("g", "r", "o", "c", "tab", "enter", "enter")
+            assert not app.select_active
+            assert "Expenses:Groceries" in _rendered(app.query_one("#tx-text", Static))
+            await pilot.press("y")
+        assert app.return_value is not None
+        assert app.return_value.accepted[0].entry.postings[1].account == (
+            "Expenses:Groceries"
+        )
+
+    async def test_reedit_cancel_keeps_chosen_account(self) -> None:
+        """Cancelling a re-edit keeps the account chosen earlier."""
+        app = ReviewApp(_candidates(1), ACCOUNTS)
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.press("a")
+            await pilot.press("c", "o", "f", "tab", "enter", "enter")  # → Coffee
+            await pilot.press("a")  # reopen for the chosen account
+            assert app.select_active
+            await pilot.press("escape")  # cancel keeps the chosen name
+            assert not app.select_active
+            await pilot.press("y")
+        assert app.return_value is not None
+        assert app.return_value.accepted[0].entry.postings[1].account == (
+            "Expenses:Coffee"
+        )
+
+    async def test_a_without_editable_postings_notifies(self) -> None:
+        """A candidate with no FIXME/predicted/chosen posting keeps `a`
+        inert — plain postings are not editable."""
+        plain = Candidate(
+            entry=_make_candidate("inbox/x0.pdf", []).entry,
+            filename="inbox/x0.pdf",
+            account=KNOWN,
+        )
+        app = ReviewApp((plain,), ACCOUNTS)
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.press("a")
+            assert not app.select_active
+            await pilot.press("y")
+        assert app.return_value is not None
+        assert app.return_value.accepted[0].entry.postings[0].account == KNOWN
+
     def _spans_with_style(self, text: Text, style: str) -> list[str]:
         return [
             text.plain[span.start : span.end]
