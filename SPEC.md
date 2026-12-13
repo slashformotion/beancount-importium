@@ -218,9 +218,11 @@ rebuilds, so the layout never glitches); closing the account selector or
 header form returns focus to the table, and focused inputs in the overlays
 show a `$primary` left bar. The table has a **dups** column showing
 ``N potential`` (bold red) for candidates with potential duplicates
-(the count from the dup check; empty when clean). Highlighting a
-**pending** row (`↑`/`↓` or a click) immediately makes it current — no
-confirm step; after accepting or skipping the current candidate, the loop
+(the count from the dup check; empty when clean). Highlighting **any** row
+(pending or decided — `↑`/`↓` or a click) immediately makes it current, so
+the top view shows that candidate; decided rows are displayed read-only
+(`y`/`s`/`a`/`n` on them do nothing, with a notice pointing to the reopen
+round). After accepting or skipping the current candidate, the loop
 continues with the **next pending candidate after it, cyclically**
 (wrapping around at the end of the list) — jumped-over candidates come
 back when the cycle reaches them. `Enter` on a **decided** row starts a
