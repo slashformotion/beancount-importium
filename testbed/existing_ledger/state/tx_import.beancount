@@ -1,0 +1,5 @@
+;; appended by the beancount-importium test-bed
+2015-12-04 balance Assets:US:BofA:Checking                         3215.09 USD
+  source: "statement-a.tx.csv"
+2016-01-31 note Assets:US:BofA:Checking "closing balance confirmed from the PDF statement"
+  source: "statement-a.tx.csv"

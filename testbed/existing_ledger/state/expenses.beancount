@@ -1,0 +1,3 @@
+;; appended by the beancount-importium test-bed
+2016-01-02 open Expenses:Importium:New                          USD
+  source: "statement-a.tx.csv"
