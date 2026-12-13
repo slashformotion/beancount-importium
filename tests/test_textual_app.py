@@ -84,6 +84,15 @@ def _candidates(
     return tuple(_make_candidate(f"inbox/x{i}.pdf", names) for i in range(count))
 
 
+def _distinct_candidates(count: int) -> tuple[Candidate, ...]:
+    """Candidates with distinguishable narrations (``TX 0``, ``TX 1``, …)."""
+    base = _make_candidate("inbox/x0.pdf", [FIXME])
+    return tuple(
+        replace(base, entry=base.entry._replace(narration=f"TX {i}"))
+        for i in range(count)
+    )
+
+
 def _directives() -> tuple[data.Directive, ...]:
     """Two importer-emitted directives (a Balance and a Note)."""
     return (
@@ -987,6 +996,56 @@ class ReviewAppTest(unittest.IsolatedAsyncioTestCase):
         assert app.return_value is not None
         assert len(app.return_value.accepted) == 0
         assert len(app.return_value.skipped) == 2
+
+    async def test_overview_nav_shows_decided_candidate(self) -> None:
+        """Highlighting a decided row (↑/↓) makes it current: the top view
+        shows that candidate even though it is decided."""
+        app = ReviewApp(_distinct_candidates(3), ACCOUNTS)
+        async with app.run_test(size=(80, 24)) as pilot:
+            table = app.screen.query_one("#candidates-table", DataTable)
+            await pilot.press("y")  # TX 0 accepted, cursor → 1
+            assert app.decisions == {0: "accepted"}
+            assert "TX 1" in _rendered(app.query_one("#tx-text", Static))
+            table.move_cursor(row=0)  # back onto the decided row
+            await pilot.pause()
+            assert app.cursor == 0
+            assert "TX 0" in _rendered(app.query_one("#tx-text", Static))
+            assert app.decisions == {0: "accepted"}  # navigation decides nothing
+            await pilot.press("s")  # y/s on a decided row do nothing
+            assert app.decisions == {0: "accepted"}
+            table.move_cursor(row=2)
+            await pilot.pause()
+            assert app.cursor == 2  # pending rows still live-switch
+            await pilot.press("s")
+            assert app.decisions == {0: "accepted", 2: "skipped"}
+            await pilot.press("q")
+
+    async def test_decided_candidate_is_read_only_until_reopened(self) -> None:
+        """y/s re-decide nothing and a/n refuse to edit a decided
+        candidate; reopening (Enter twice) makes it editable again."""
+        app = ReviewApp(_distinct_candidates(2), ACCOUNTS)
+        async with app.run_test(size=(80, 24)) as pilot:
+            table = app.screen.query_one("#candidates-table", DataTable)
+            await pilot.press("y")  # TX 0 accepted, cursor → 1
+            table.move_cursor(row=0)
+            await pilot.pause()  # the decided TX 0 is shown in the top view
+            await pilot.press("y")
+            await pilot.press("s")
+            assert app.decisions == {0: "accepted"}
+            assert app._accepted_ids == [0]  # no duplicate accept
+            await pilot.press("a")  # edit refused while decided
+            assert not app.select_active
+            await pilot.press("n")
+            assert not app.edit_active
+            await pilot.press("enter", "enter")  # reopen via the table
+            assert app.decisions == {}
+            await pilot.press("a")  # editable again once pending
+            assert app.select_active
+            await pilot.press("escape")
+            await pilot.press("s")  # skip the reopened TX 0
+            await pilot.press("y")  # decide TX 1 → loop exits
+        assert app.return_value is not None
+        assert [c.entry.narration for c in app.return_value.skipped] == ["TX 0"]
 
     async def test_overview_keys_do_not_block_review(self) -> None:
         """Review keys act while the overview table is focused."""

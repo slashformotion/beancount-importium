@@ -508,11 +508,14 @@ class OverviewPanel(Vertical):
     """Permanent overview of all candidates (bottom panel, SPEC §6).
 
     One row per candidate, in review order, with its decision status; the
-    current candidate gets an arrow. Highlighting a pending row (↑/↓ or a
-    click) immediately makes it the current candidate — no confirm step —
-    and Enter on it accepts (same as ``y``). Enter on a decided row starts
+    current candidate gets an arrow. Highlighting any row (↑/↓ or a click)
+    immediately makes it the current candidate — no confirm step — so the
+    top view shows it too; Enter on a pending row accepts (same as ``y``).
+    Enter on a decided row starts
     a confirm round: a second Enter on the same row reopens it (back to
-    pending, editable again). The panel is
+    pending, editable again). Decided rows are displayed read-only:
+    ``y``/``s``/``a``/``n`` on them do nothing (a notice points to the
+    reopen round). The panel is
     always mounted; ``o`` toggles its visibility. It holds no bindings:
     review keys keep working while the table is focused (they are
     app-level), and the DataTable consumes ↑/↓/Enter for itself.
@@ -535,8 +538,8 @@ class OverviewPanel(Vertical):
 
     def compose(self) -> ComposeResult:
         yield Static(
-            "candidates (↑/↓ switch · Enter accepts · Enter twice on a"
-            " decided row reopens it):",
+            "candidates (↑/↓ switch — any row · Enter accepts pending"
+            " · Enter twice on a decided row reopens it):",
             id="overview-label",
         )
         yield DataTable(id="candidates-table")
@@ -594,7 +597,10 @@ class OverviewPanel(Vertical):
         """Sync the table with the current review state.
 
         Rows are keyed and cells updated in place — a full rebuild resets
-        column widths and glitches the layout on every jump.
+        column widths and glitches the layout on every jump. The table
+        cursor is deliberately not touched: moving it would post a
+        ``RowHighlighted`` that re-enters the jump handler (the app cursor
+        is kept in sync by ``_advance`` instead).
         """
         self.decisions = dict(decisions)
         self._pending_reopen = None
@@ -627,19 +633,14 @@ class OverviewPanel(Vertical):
             table.update_cell(str(index), "amount", display_amount(candidate))
             table.update_cell(str(index), "dups", _dups_text(candidate, palette))
             table.update_cell(str(index), "status", status)
-        if cursor is not None:
-            table.move_cursor(row=cursor, column=0)
 
     @on(DataTable.RowHighlighted)
     def _on_row_highlighted(self, event: DataTable.RowHighlighted) -> None:
-        """Live navigation: highlighting a pending row (↑/↓ or a click)
-        immediately makes it the current candidate. Moving cancels any
-        pending reopen-confirm round."""
+        """Live navigation: highlighting any row (pending or decided — ↑/↓
+        or a click) immediately makes it the current candidate, so the top
+        view follows. Moving cancels any pending reopen-confirm round."""
         self._pending_reopen = None
-        index = event.cursor_row
-        if index in self.decisions:
-            return  # decided rows only respond to Enter-twice (reopen)
-        self.on_jump(index)
+        self.on_jump(event.cursor_row)
 
     @on(DataTable.RowSelected)
     def _on_row_selected(self, event: DataTable.RowSelected) -> None:
@@ -974,6 +975,12 @@ class ReviewApp(App[ReviewOutcome]):
     def action_accept(self) -> None:
         if self.cursor is None:
             return
+        if self.cursor in self.decisions:
+            self.notify(
+                f"already {self.decisions[self.cursor]}"
+                " (Enter twice on its overview row reopens it)."
+            )
+            return
         self._accepted_ids.append(self.cursor)
         self.decisions[self.cursor] = "accepted"
         self._advance()
@@ -984,6 +991,12 @@ class ReviewApp(App[ReviewOutcome]):
 
     def action_skip(self) -> None:
         if self.cursor is None:
+            return
+        if self.cursor in self.decisions:
+            self.notify(
+                f"already {self.decisions[self.cursor]}"
+                " (Enter twice on its overview row reopens it)."
+            )
             return
         self._skipped_ids.append(self.cursor)
         self.decisions[self.cursor] = "skipped"
@@ -1008,6 +1021,9 @@ class ReviewApp(App[ReviewOutcome]):
         candidate = self._current
         if candidate is None:
             return
+        if self.cursor in self.decisions:
+            self.notify("reopen this candidate before editing (Enter twice on its row).")
+            return
         unknown = candidate.unknown_posting_accounts()
         if not unknown:
             self.notify("nothing to edit (no editable postings).")
@@ -1019,6 +1035,9 @@ class ReviewApp(App[ReviewOutcome]):
     def action_edit_header(self) -> None:
         candidate = self._current
         if candidate is None:
+            return
+        if self.cursor in self.decisions:
+            self.notify("reopen this candidate before editing (Enter twice on its row).")
             return
         self.edit_active = True
         # the panel yields the screen (and leaves the focus chain) while
@@ -1065,6 +1084,11 @@ class ReviewApp(App[ReviewOutcome]):
             index = (self.cursor + offset) % total
             if index not in self.decisions:
                 self.cursor = index
+                # the table cursor follows (its RowHighlighted echo is
+                # inert: the jump handler ignores the current row)
+                self.query_one("#candidates-table", DataTable).move_cursor(
+                    row=index, column=0
+                )
                 self._show_current()
                 return
         self.cursor = None
@@ -1212,9 +1236,8 @@ class ReviewApp(App[ReviewOutcome]):
         self._show_current()
 
     def _on_overview_jump(self, index: int) -> None:
-        """Make candidate ``index`` the current one (decisions are final)."""
-        if index in self.decisions:
-            return  # decided rows are reached via _on_overview_reopen
+        """Make candidate ``index`` the current one (pending or decided —
+        decided rows are shown read-only until reopened)."""
         if index == self.cursor:
             return  # already current (e.g. the table echo of our own reset)
         self.cursor = index
