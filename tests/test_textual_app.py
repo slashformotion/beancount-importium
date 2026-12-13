@@ -14,7 +14,7 @@ from decimal import Decimal
 
 from beancount.core import amount, data, flags
 from rich.text import Text
-from textual.widgets import DataTable, Input, OptionList, Static
+from textual.widgets import DataTable, Footer, Input, OptionList, Static
 
 from importium.engine.candidates import (
     Candidate,
@@ -28,6 +28,7 @@ from importium.ui.textual_app import (
     CandidateView,
     DirectivesModal,
     DupModal,
+    HeaderEditScreen,
     OverviewPanel,
     ReviewApp,
     _candidate_text,
@@ -339,6 +340,64 @@ class ReviewAppTest(unittest.IsolatedAsyncioTestCase):
             await pilot.press("s")
         assert app.return_value is not None
         assert app.return_value.skipped[0].entry.postings[1].account == FIXME
+
+    async def test_header_form_fully_visible_on_small_screen(self) -> None:
+        """On small screens the whole form stays above the footer: no
+        clipped fields (the overview panel yields the room)."""
+        for rows in (20, 14, 12):
+            app = ReviewApp(_candidates(2), ACCOUNTS)
+            async with app.run_test(size=(80, rows)) as pilot:
+                await pilot.press("n")
+                form = app.query_one(HeaderEditScreen)
+                footer = app.query_one(Footer)
+                assert form.region.y + form.region.height <= footer.region.y, rows
+                for name in HeaderEditScreen.FIELDS:
+                    field = app.query_one(f"#field-{name}", Input)
+                    assert field.region.y + field.region.height <= app.size.height
+                assert not app.query_one(OverviewPanel).display  # panel hidden
+                await pilot.press("escape")  # cancel
+                assert app.query_one(OverviewPanel).display  # restored
+                await pilot.press("s")
+
+    async def test_overview_hidden_while_overlay_open(self) -> None:
+        """The overview panel is hidden while the selector or the header
+        form is open and restored on close; a prior `o` toggle survives."""
+        app = ReviewApp(_candidates(2), ACCOUNTS)
+        async with app.run_test(size=(80, 24)) as pilot:
+            panel = app.query_one(OverviewPanel)
+            await pilot.press("a")
+            assert not panel.display
+            await pilot.press("escape")
+            assert panel.display
+            await pilot.press("n")
+            assert not panel.display
+            await pilot.press("escape")
+            assert panel.display
+            # an `o` toggle made before an overlay survives the round trip
+            await pilot.press("o")
+            assert not panel.display
+            await pilot.press("a")
+            assert not panel.display
+            await pilot.press("escape")
+            assert not panel.display  # still hidden, as before the overlay
+            await pilot.press("o")  # show it again
+            await pilot.press("s")
+
+    async def test_selector_fits_on_small_screen(self) -> None:
+        """The account selector (label + input + dropdown) stays fully
+        visible above the footer on a small screen."""
+        app = ReviewApp(_candidates(1), ACCOUNTS)
+        async with app.run_test(size=(80, 14)) as pilot:
+            await pilot.press("a")
+            selector = app.query_one("AccountSelectScreen")
+            footer = app.query_one(Footer)
+            assert selector.region.y + selector.region.height <= footer.region.y
+            input_widget = app.query_one("#account-input", Input)
+            assert input_widget.region.y + input_widget.region.height <= (
+                app.size.height
+            )
+            await pilot.press("escape")
+            await pilot.press("s")
 
     async def test_keys_type_into_selector_input(self) -> None:
         """While the selector is open, y/s/q/a must type, not act."""
@@ -846,13 +905,13 @@ class ReviewAppTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_overview_shrinks_on_short_screens(self) -> None:
         """On short screens the table yields before the transaction pane:
-        it shrinks to its 3-row floor so the tx block fits."""
+        the cap shrinks so the whole tx block stays visible."""
         app = ReviewApp(_candidates(5), ACCOUNTS)
         async with app.run_test(size=(80, 14)) as pilot:
             await pilot.pause()
             table = app.screen.query_one("#candidates-table", DataTable)
             view = app.screen.query_one("#candidate-view", CandidateView)
-            assert table.size.height == 3  # table's floor
+            assert table.size.height <= 14 * 4 // 7 - 2  # within the cap
             assert view.size.height >= app._tx_height  # whole tx visible
             await pilot.press("q")
 

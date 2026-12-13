@@ -171,8 +171,12 @@ reopened on purpose via the overview — see *Overview* below.)
 
 While an overlay (account selector, header form) is open, all review keys
 are routed to the overlay instead: letters type into its inputs and review
-actions are disabled (the overview panel also leaves the focus chain). The
-same applies while Textual's own command palette (`ctrl-p`) is open: Enter
+actions are disabled. The overview panel is hidden while an overlay is open
+(so the overlay stays fully visible on small screens) and gets its previous
+visibility back when the overlay closes — an `o` toggle made before opening
+survives. Overlays hug their content: single-row inputs with a `$primary`
+left bar when focused.
+The same applies while Textual's own command palette (`ctrl-p`) is open: Enter
 selects there, letters search, and review keys stay inert.
 
 #### Header editing (`n`)
