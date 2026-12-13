@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 # cancel in-progress runs for the same branch when a new commit is pushed
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
