@@ -148,12 +148,23 @@ class AccountSelectScreen(Vertical):
             matches = self._initial_suggestions()
         else:
             matches = fuzzy_match_accounts(query, self.all_accounts, MAX_SUGGESTIONS)
+        self.dropdown.styles.max_height = self._max_dropdown_height()
         self.dropdown.clear_options()
         for match in matches:
             self.dropdown.add_option(match)
         self.dropdown.display = bool(matches)
         if matches:
             self.dropdown.highlighted = 0
+
+    def _max_dropdown_height(self) -> int:
+        """Dropdown height that keeps the whole selector above the footer.
+
+        The chrome around the dropdown takes ~5 rows (progress bar, the
+        transaction pane's minimum, the label, the input, the footer) and
+        the dropdown carries ~2 rows of its own padding — hence the -7.
+        Never more than :data:`MAX_SUGGESTIONS`, never fewer than 1.
+        """
+        return max(1, min(MAX_SUGGESTIONS, self.app.size.height - 7))
 
     def _initial_suggestions(self) -> list[str]:
         """Empty query: predicted accounts first, then alphabetical (pure).
@@ -226,7 +237,9 @@ class HeaderEditScreen(Vertical):
     """Form editing payee/narration/tags/links of the current candidate.
 
     A single instance lives in the App (shown/hidden via ``display`` and
-    ``disabled``, reset per candidate). Fields are prefilled from the
+    ``disabled``, reset per candidate). Inputs are single-row (compact), so
+    the whole form fits above the footer even on small screens (the overview
+    panel is hidden while it is open). Fields are prefilled from the
     candidate; Tab/Shift+Tab and ↑/↓ cycle fields (wrapping around), Enter
     (from any field) saves and
     Escape/ctrl-c cancels without changes. Saving is rejected — the form
@@ -743,15 +756,19 @@ class ReviewApp(App[ReviewOutcome]):
     CSS = """
     #progress { color: $text-muted; background: $panel; padding: 0 1; margin-bottom: 1; }
     #candidate-view { padding: 0 1; height: 1fr; overflow-y: auto; }
-    #duplicates { padding: 0 1; }
-    OverviewPanel { height: auto; }
+    #duplicates { padding: 0 1; }    OverviewPanel { height: auto; }
     #overview-label { color: $text-muted; background: $panel; padding: 0 1; margin-top: 1; }
     #candidates-table { height: auto; }
-    AccountSelectScreen { background: $panel; padding: 0 1; max-height: 14; }
-    AccountSelectScreen Input, HeaderEditScreen Input { border: none; border-left: solid $panel; }
+    AccountSelectScreen { background: $panel; padding: 0 1; max-height: 14; height: auto; }
+    AccountSelectScreen Input, HeaderEditScreen Input {
+        border: none; border-left: solid $panel; height: 1;
+    }
     AccountSelectScreen Input:focus, HeaderEditScreen Input:focus { border-left: solid $primary; }
     #account-dropdown { height: auto; max-height: 10; }
-    HeaderEditScreen { background: $panel; padding: 0 1; }
+    HeaderEditScreen {
+        background: $panel; padding: 0 1; height: auto;
+        max-height: 100%; overflow-y: auto;
+    }
     #directives-dialog { width: 90%; height: 90%; border: solid $panel; padding: 0 1; }
     #directives-title { color: $text-muted; background: $panel; padding: 0 1; }
     #directives-view { height: 1fr; }
@@ -814,6 +831,10 @@ class ReviewApp(App[ReviewOutcome]):
         # choices already made for the earlier ones
         self._unknown_queue: list[str] = []
         self._chosen: list[str] = []
+        #: overview visibility before an overlay opened (``None`` = no
+        #: overlay open); restored when the overlay closes — ``o``'s toggle
+        #: state survives an open/close round
+        self._overview_hidden_by_overlay: bool | None = None
         super().__init__()
 
     def compose(self) -> ComposeResult:
@@ -862,6 +883,7 @@ class ReviewApp(App[ReviewOutcome]):
         self.query_one("#duplicates", Static).update(
             _duplicates_text(candidate, _tx_palette(self))
         )
+        self.query_one("#duplicates", Static).display = bool(candidate.duplicates)
         self.query_one("#progress", Static).update(self._progress_line())
         self._refresh_overview()
 
@@ -880,6 +902,7 @@ class ReviewApp(App[ReviewOutcome]):
         self.query_one("#duplicates", Static).update(
             _duplicates_text(candidate, _tx_palette(self.app))
         )
+        self.query_one("#duplicates", Static).display = bool(candidate.duplicates)
         self._refresh_overview()
 
     def _progress_line(self) -> Text:
@@ -998,11 +1021,17 @@ class ReviewApp(App[ReviewOutcome]):
         if candidate is None:
             return
         self.edit_active = True
-        # the panel leaves the focus chain while an overlay owns the keys
+        # the panel yields the screen (and leaves the focus chain) while
+        # an overlay owns it
+        self._hide_overview_for_overlay()
         self.query_one(OverviewPanel).disabled = True
         screen = self.query_one(HeaderEditScreen)
         screen.display = True
         screen.disabled = False
+        # cap the form to the space above the footer (progress bar, its
+        # margin, the transaction pane's minimum row and the footer): on
+        # very small screens it scrolls internally instead of clipping
+        screen.styles.max_height = max(1, self.size.height - 4)
         screen.reset(candidate)
 
     def action_overview(self) -> None:
@@ -1054,6 +1083,27 @@ class ReviewApp(App[ReviewOutcome]):
 
     # -- account editing ----------------------------------------------------
 
+    def _hide_overview_for_overlay(self) -> None:
+        """Hide the overview panel while an overlay (selector/header form)
+        owns the screen.
+
+        The overlay must stay fully visible on small screens too — the
+        table would otherwise squeeze it below the footer. The previous
+        visibility is remembered (``o`` may have hidden it already) and
+        restored by :meth:`_restore_overview_after_overlay`.
+        """
+        panel = self.query_one(OverviewPanel)
+        if self._overview_hidden_by_overlay is None:
+            self._overview_hidden_by_overlay = panel.display
+        panel.display = False
+
+    def _restore_overview_after_overlay(self) -> None:
+        """Give the overview panel its pre-overlay visibility back."""
+        if self._overview_hidden_by_overlay is None:
+            return  # no overlay was open (defensive)
+        self.query_one(OverviewPanel).display = self._overview_hidden_by_overlay
+        self._overview_hidden_by_overlay = None
+
     def _open_selector(self) -> None:
         candidate = self._current
         assert candidate is not None  # callers guard this
@@ -1065,7 +1115,9 @@ class ReviewApp(App[ReviewOutcome]):
         total = len(self._unknown_queue) + len(self._chosen)
         label = f"posting {len(self._chosen) + 1}/{total}:"
         self.select_active = True
-        # the panel leaves the focus chain while an overlay owns the keys
+        # the panel yields the screen (and leaves the focus chain) while
+        # an overlay owns it
+        self._hide_overview_for_overlay()
         self.query_one(OverviewPanel).disabled = True
         selector = self.query_one(AccountSelectScreen)
         selector.display = True
@@ -1079,6 +1131,7 @@ class ReviewApp(App[ReviewOutcome]):
         selector.disabled = True
         selector.display = False
         self.query_one(OverviewPanel).disabled = False  # back in the focus chain
+        self._restore_overview_after_overlay()
         self._refocus_table()
 
     def _refocus_table(self) -> None:
@@ -1122,6 +1175,7 @@ class ReviewApp(App[ReviewOutcome]):
         screen.disabled = True
         screen.display = False
         self.query_one(OverviewPanel).disabled = False  # back in the focus chain
+        self._restore_overview_after_overlay()
         self._refocus_table()
 
     def _on_header_done(self, fields: tuple[str, str, str, str] | None) -> None:
