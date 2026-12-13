@@ -27,9 +27,11 @@ from importium.ui.textual_app import (
     MAX_SUGGESTIONS,
     CandidateView,
     DirectivesModal,
+    DupModal,
     OverviewPanel,
     ReviewApp,
     _candidate_text,
+    _side_by_side,
     _tx_palette,
 )
 
@@ -904,6 +906,68 @@ class ReviewAppTest(unittest.IsolatedAsyncioTestCase):
             await pilot.press("s")
         assert app.return_value is not None
         assert len(app.return_value.accepted) == 1
+
+
+def _dup_candidate() -> Candidate:
+    """A candidate flagged with one duplicate of a journal transaction."""
+    dup = _candidates(1)[0]
+    journal_tx = dup.entry._replace(
+        meta={"filename": "ledger/tx_import.beancount", "lineno": 42}
+    )
+    return replace(
+        dup,
+        duplicates=(
+            DuplicateWarning(
+                candidate=dup.entry, journal_transaction=journal_tx, reason="amount"
+            ),
+        ),
+    )
+
+
+class DuplicateViewTest(unittest.IsolatedAsyncioTestCase):
+    """The ``d`` side-by-side duplicate view (candidate ← → journal)."""
+
+    def test_side_by_side_pads_left_column(self) -> None:
+        joined = _side_by_side("ab\nabc", "x\ny")
+        assert joined.splitlines() == ["ab  │ x", "abc │ y"]
+
+    async def test_d_opens_modal_with_both_sides(self) -> None:
+        app = ReviewApp((_dup_candidate(),), ACCOUNTS)
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.press("d")
+            await pilot.pause()
+            assert len(app.screen_stack) == 2
+            modal = app.screen
+            assert isinstance(modal, DupModal)
+            body = _rendered(modal.query_one("#dups-text", Static))
+            # left: the candidate (same tx) — right: the journal entry
+            assert "VIR INST CAFE" in body
+            assert "same amount" in body
+            assert "ledger/tx_import.beancount:42" in body
+            assert "left: candidate, right: journal" in _rendered(
+                modal.query_one("#dups-title", Static)
+            )
+            await pilot.press("escape")
+            await pilot.pause()
+            assert len(app.screen_stack) == 1
+
+    async def test_q_closes_modal_without_quitting_review(self) -> None:
+        app = ReviewApp((_dup_candidate(),), ACCOUNTS)
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.press("d")
+            await pilot.pause()
+            await pilot.press("q")  # closes the modal, does not quit the loop
+            await pilot.pause()
+            assert len(app.screen_stack) == 1
+            await pilot.press("y")  # review keys still work afterwards
+            assert app.decisions == {0: "accepted"}
+
+    async def test_d_without_duplicates_notifies(self) -> None:
+        app = ReviewApp(_candidates(1), ACCOUNTS)
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.press("d")
+            await pilot.pause()
+            assert len(app.screen_stack) == 1
 
 
 class DirectivesViewportTest(unittest.IsolatedAsyncioTestCase):

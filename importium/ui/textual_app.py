@@ -9,8 +9,8 @@ Keybinds (SPEC §6):
 
 - review: ``y``/Enter accept as-is · ``a`` edit unknown account(s) · ``n``
   edit payee/narration/tags/links · ``s`` skip · ``o`` candidate overview ·
-  ``O`` directives viewport · ``t`` retrain predictor · ``q`` quit; unbound
-  keys do nothing.
+  ``O`` directives viewport · ``d`` duplicate side-by-side view · ``t``
+  retrain predictor · ``q`` quit; unbound keys do nothing.
 - account selector: type to filter (≤10 fuzzy suggestions visible
   immediately); Tab/→ take a suggestion, Enter too (even on an empty query
   while one is highlighted); two-phase confirm; a confirmed name without
@@ -40,11 +40,13 @@ from textual.widgets import DataTable, Footer, Input, OptionList, Static
 from importium.engine.account_match import fuzzy_match_accounts
 from importium.engine.candidates import (
     Candidate,
+    _journal_location,
     display_amount,
     format_candidate,
     format_duplicates,
     parse_names,
 )
+from importium.engine.dup_check import DuplicateWarning
 from importium.engine.predict import AccountPredictor
 
 #: maximum number of suggestions shown in the dropdown
@@ -317,6 +319,21 @@ def _directive_counts(directives: Sequence[data.Directive]) -> str:
     return ", ".join(f"{n} {kind}" for kind, n in sorted(counts.items()))
 
 
+def _side_by_side(left: str, right: str, gutter: str = " │ ") -> str:
+    """Two text blocks as aligned columns: ``left`` padded to its widest
+    line, ``right`` appended to every row (pure)."""
+    left_lines = left.splitlines()
+    right_lines = right.splitlines()
+    width = max(len(line) for line in left_lines) if left_lines else 0
+    rows = [
+        (left_lines[i] if i < len(left_lines) else "").ljust(width)
+        + gutter
+        + (right_lines[i] if i < len(right_lines) else "")
+        for i in range(max(len(left_lines), len(right_lines)))
+    ]
+    return "\n".join(rows)
+
+
 def _directives_title(directives: Sequence[data.Directive]) -> str:
     """Header line of the directives modal (pure)."""
     return (
@@ -354,6 +371,71 @@ class DirectivesModal(ModalScreen[None]):
 
     def on_mount(self) -> None:
         self.query_one("#directives-view", VerticalScroll).focus()
+
+    def action_close(self) -> None:
+        self.dismiss(None)
+
+
+def _dup_pair_text(warning: DuplicateWarning, palette: Palette) -> Text:
+    """One duplicate warning as a side-by-side pair: header line, then the
+    candidate (left) next to the journal transaction (right), both
+    beancount-printer formatted (pure)."""
+    header = Text(warning.describe(), style=f"bold {palette['error']}")
+    location = _journal_location(warning.journal_transaction)
+    if location is not None:
+        header.append(f"  {location}", style=palette["error_muted"])
+    body = _side_by_side(
+        printer.format_entry(warning.candidate),
+        printer.format_entry(warning.journal_transaction),
+    )
+    return Text("\n").join([header, Text(body)])
+
+
+def _dup_view_text(warnings: Sequence[DuplicateWarning], palette: Palette) -> Text:
+    """All duplicate warnings, one blank line between pairs (pure)."""
+    blocks = [_dup_pair_text(warning, palette) for warning in warnings]
+    return Text("\n\n").join(blocks)
+
+
+def _dup_title(warnings: Sequence[DuplicateWarning]) -> str:
+    """Header line of the duplicate modal (pure)."""
+    return (
+        f"{len(warnings)} potential duplicate(s) · left: candidate, "
+        "right: journal · Esc/Q closes, ↑/↓/PgUp/PgDn scroll"
+    )
+
+
+class DupModal(ModalScreen[None]):
+    """Read-only side-by-side view of the current candidate and the journal
+    transactions flagged as potential duplicates.
+
+    Opened with ``d``: each warning renders as a pair — the candidate
+    beancount-formatted on the left, the existing journal entry on the
+    right — so "same transaction?" is one glance. Esc/Q dismisses; the
+    review loop continues untouched.
+    """
+
+    BINDINGS: ClassVar[BindingsList] = [
+        Binding("escape", "close", "close", show=False),
+        Binding("q", "close", show=False),
+        Binding("ctrl+c", "close", show=False),
+    ]
+
+    def __init__(self, warnings: Sequence[DuplicateWarning]) -> None:
+        self.warnings = tuple(warnings)
+        super().__init__()
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="dups-dialog"):
+            yield Static(_dup_title(self.warnings), id="dups-title")
+            with VerticalScroll(id="dups-view"):
+                yield Static(
+                    _dup_view_text(self.warnings, _tx_palette(self.app)),
+                    id="dups-text",
+                )
+
+    def on_mount(self) -> None:
+        self.query_one("#dups-view", VerticalScroll).focus()
 
     def action_close(self) -> None:
         self.dismiss(None)
@@ -654,7 +736,8 @@ _TOKEN_RE = re.compile(
 class ReviewApp(App[ReviewOutcome]):
     """One candidate at a time (top) over a permanent overview panel
     (bottom); y/Enter accept, a edit accounts, n edit header, s skip,
-    o toggle the panel, O open the directives viewport, t retrain, q quit."""
+    o toggle the panel, O open the directives viewport, d open the
+    duplicate side-by-side view, t retrain, q quit."""
 
     CSS = """
     #progress { color: $text-muted; background: $panel; padding: 0 1; margin-bottom: 1; }
@@ -671,6 +754,9 @@ class ReviewApp(App[ReviewOutcome]):
     #directives-dialog { width: 90%; height: 90%; border: solid $panel; padding: 0 1; }
     #directives-title { color: $text-muted; background: $panel; padding: 0 1; }
     #directives-view { height: 1fr; }
+    #dups-dialog { width: 90%; height: 90%; border: solid $panel; padding: 0 1; }
+    #dups-title { color: $text-muted; background: $panel; padding: 0 1; }
+    #dups-view { height: 1fr; }
     .field-label { color: $text-muted; padding: 0 1; }
     """
 
@@ -687,6 +773,7 @@ class ReviewApp(App[ReviewOutcome]):
         Binding("n", "edit_header", "edit payee/narration", priority=True),
         Binding("o", "overview", "overview", priority=True),
         Binding("O", "directives", "directives (Balance/Note/…)", priority=True),
+        Binding("d", "duplicates", "duplicate view", priority=True),
         Binding("t", "retrain", "retrain predictor", priority=True),
         Binding("s", "skip", "skip", priority=True),
         Binding("q", "quit_loop", "quit", priority=True),
@@ -929,6 +1016,15 @@ class ReviewApp(App[ReviewOutcome]):
             self.notify("nothing to show (the importers extracted only transactions).")
             return
         self.push_screen(DirectivesModal(self.directives))
+
+    def action_duplicates(self) -> None:
+        """Open the side-by-side view over the current candidate's
+        potential duplicates."""
+        candidate = self._current
+        if candidate is None or not candidate.duplicates:
+            self.notify("no potential duplicates for this candidate.")
+            return
+        self.push_screen(DupModal(candidate.duplicates))
 
     def _advance(self) -> None:
         """Move to the next pending candidate after the current one (cyclic

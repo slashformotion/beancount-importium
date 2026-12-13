@@ -51,7 +51,8 @@ flowchart TB
    every file under its directory.
 3. **Duplicate check** — candidates near transactions already in the
    journal are flagged (visible in the overview panel's dups column),
-   never silently dropped.
+   never silently dropped; `d` opens a side-by-side view of the candidate
+   and each matching journal entry.
 4. **Predict** — a neural-network account predictor (a port of
    beancount-import's classifier), trained on your journal history,
    pre-fills unknown postings. `t` retrains it with your decisions.
@@ -123,6 +124,7 @@ explanatory message — this tool is a TUI, not a batch import.
 | `n` | edit the header (payee / narration) |
 | `o` | toggle the overview table |
 | `O` | open the directives viewport (importer `Balance`/`Note`/… directives, beancount-formatted, scrollable; Esc/Q closes) |
+| `d` | open the duplicate side-by-side view (candidate next to each matching journal entry) |
 | `s` | skip |
 | `t` | retrain the account predictor |
 | `q` | quit |
