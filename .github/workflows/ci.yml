@@ -23,6 +23,9 @@ jobs:
       - name: Ruff
         run: nix develop --command uv run ruff check importium/ tests/ testbed/
 
+      - name: Ty
+        run: nix develop --command uv run ty check importium/ tests/ testbed/
+
       - name: Test
         run: nix develop --command uv run pytest tests/ -q
 
@@ -51,6 +54,9 @@ jobs:
 
       - name: Ruff
         run: uv run ruff check importium/ tests/ testbed/
+
+      - name: Ty
+        run: uv run ty check importium/ tests/ testbed/
 
       - name: Test
         run: uv run pytest tests/ -q

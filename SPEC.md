@@ -93,7 +93,10 @@ Pure heuristic, no metadata round-tripping:
   to the same account with the same signed units, within ±`max_dup_days`
   (default 3) days of the candidate's date.
 - Duplicate warnings are advisory: the user still decides. Nothing is hidden
-  or auto-skipped.
+  or auto-skipped. `d` opens a read-only side-by-side view: for each
+  warning, the candidate beancount-printer-formatted on the left, the
+  matching journal transaction on the right (with its `file:line`
+  location), so "same transaction?" is one glance. Esc/Q closes.
 
 ## 6. Review loop
 
@@ -148,6 +151,7 @@ Modeled on beancount-import's web UI (see its README and frontend source):
 | `n` | Edit the candidate's header — payee, narration, tags, links — in a form (see *Header editing* below), then accept or not |
 | `o` | Toggle the overview panel — a permanent bottom panel with a table of all candidates; see *Overview* below |
 | `O` | Open the directives viewport — a modal listing the importer's non-transaction directives (Balance, Note, …) beancount-formatted, in a scrollable read-only view (↑/↓/PgUp/PgDn scroll, Esc/Q closes). These are never decisions: they are appended automatically at the end of the run; the top bar shows their count |
+| `d` | Open the duplicate side-by-side view — for each potential duplicate of the current candidate, the candidate (left) next to the matching journal transaction (right), beancount-formatted, with the journal `file:line`; Esc/Q closes |
 | `s` | Skip — candidate stays in `inbox/` and will re-appear next run |
 | `t` | Retrain the account predictor: fold every accepted candidate into the index (idempotent — re-learning an unchanged entry adds nothing; accepted-as-is candidates that kept `Expenses:FIXME` teach nothing); a notice confirms how many examples were learned |
 | `i` | Ignore — append the candidate to `ignored_journal`, which is loaded at startup and never re-proposed **(future)**. Decision recorded: candidates matching an already-ignored entry are *shown with an `IGNORED` warning* rather than hidden |
