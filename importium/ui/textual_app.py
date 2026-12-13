@@ -7,7 +7,8 @@ the filesystem — file appends stay in ``cli.py``.
 
 Keybinds (SPEC §6):
 
-- review: ``y``/Enter accept as-is · ``a`` edit unknown account(s) · ``n``
+- review: ``y``/Enter accept as-is · ``a`` edit account(s) (unknown ones,
+  predicted ones and any already chosen during the review) · ``n``
   edit payee/narration/tags/links · ``s`` skip · ``o`` candidate overview ·
   ``O`` directives viewport · ``d`` duplicate side-by-side view · ``t``
   retrain predictor · ``q`` quit; unbound keys do nothing.
@@ -769,7 +770,7 @@ class ReviewApp(App[ReviewOutcome]):
         # belongs to the table (jump/reopen) — check_action defers it; Enter
         # accepts only when nothing (or an overlay-free view) is focused
         Binding("enter", "accept_enter", show=False, priority=True),
-        Binding("a", "edit_accounts", "edit unknown account(s)", priority=True),
+        Binding("a", "edit_accounts", "edit account(s)", priority=True),
         Binding("n", "edit_header", "edit payee/narration", priority=True),
         Binding("o", "overview", "overview", priority=True),
         Binding("O", "directives", "directives (Balance/Note/…)", priority=True),
@@ -986,7 +987,7 @@ class ReviewApp(App[ReviewOutcome]):
             return
         unknown = candidate.unknown_posting_accounts()
         if not unknown:
-            self.notify("nothing to edit (no unknown postings).")
+            self.notify("nothing to edit (no editable postings).")
             return
         self._unknown_queue = list(unknown)
         self._chosen = []
@@ -1062,7 +1063,7 @@ class ReviewApp(App[ReviewOutcome]):
             else ()
         )
         total = len(self._unknown_queue) + len(self._chosen)
-        label = f"unknown posting {len(self._chosen) + 1}/{total}:"
+        label = f"posting {len(self._chosen) + 1}/{total}:"
         self.select_active = True
         # the panel leaves the focus chain while an overlay owns the keys
         self.query_one(OverviewPanel).disabled = True

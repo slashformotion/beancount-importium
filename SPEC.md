@@ -147,7 +147,7 @@ Modeled on beancount-import's web UI (see its README and frontend source):
 | Key | Action |
 |-----|--------|
 | `Enter`, `y` | Accept **as-is** — any `Expenses:FIXME` postings are kept, and any predictor-filled account (shown as `PREDICTED:`) is confirmed as displayed |
-| `a` | Edit the unknown account(s) of the current candidate (fuzzy selector per posting); the updated transaction is re-displayed, then you choose to accept or not |
+| `a` | Edit the account(s) of the current candidate (fuzzy selector per posting): `Expenses:FIXME` postings, predictor-filled ones and any account already chosen during the review (a chosen name can be changed again); the updated transaction is re-displayed, then you choose to accept or not |
 | `n` | Edit the candidate's header — payee, narration, tags, links — in a form (see *Header editing* below), then accept or not |
 | `o` | Toggle the overview panel — a permanent bottom panel with a table of all candidates; see *Overview* below |
 | `O` | Open the directives viewport — a modal listing the importer's non-transaction directives (Balance, Note, …) beancount-formatted, in a scrollable read-only view (↑/↓/PgUp/PgDn scroll, Esc/Q closes). These are never decisions: they are appended automatically at the end of the run; the top bar shows their count |
@@ -233,7 +233,10 @@ candidate regardless of what the table highlights.
 
 ### Account selector
 
-Opens once per unknown posting. Behavior:
+Opens once per editable posting: unknown (`Expenses:FIXME`), predictor-filled,
+or already chosen during this review — a name picked earlier can be changed
+again by pressing `a` once more (cancelling such a re-edit keeps the chosen
+name). Behavior:
 
 - A compact dropdown shows at most **10** fuzzy suggestions below the prompt,
   visible immediately. With an empty input the order is: predicted accounts
@@ -302,7 +305,9 @@ excluded. It surfaces in two ways:
 
 Editing treats predicted postings exactly like FIXME ones: `a` opens the
 selector for them (prefilled dropdown ordering); cancelling keeps the
-current (predicted) name, as with any account set earlier. `y` therefore
+current (predicted) name, as with any account set earlier. Accounts chosen
+during the review stay editable the same way: `a` reopens the selector for
+them, and cancelling keeps the chosen name. `y` therefore
 confirms what is displayed. `t` learning applies to accepted candidates
 whose fill (or chosen account) replaced the FIXME — those teach the
 predictor mid-run; FIXME-keeping accepts teach nothing.
