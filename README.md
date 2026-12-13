@@ -159,12 +159,6 @@ actions/setup-python + uv) — the nix dev shell pins a single one.
 
 [nix flake]: https://nixos.org/manual/nix/stable/command-ref/new-cli/nix3-flake
 
-## Status
-
-Pre-release (`0.0.1`) — the review loop, duplicate check, account
-predictor and append-only output are working; see [SPEC.md](SPEC.md)
-for the authoritative behavior spec and the deferred features list.
-
 ## FAQ
 
 **Is this AI-generated?**
