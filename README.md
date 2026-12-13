@@ -153,7 +153,9 @@ nix flake check       # validate the dev shell
 ```
 
 The dev environment is the [nix flake] (`nix develop`): python3 + uv +
-ruff/ty/just, with the same toolchain running in CI.
+ruff/ty/just, with the same toolchain running in CI. CI additionally runs
+the tests on every supported Python (3.13–3.15, provisioned by
+actions/setup-python + uv) — the nix dev shell pins a single one.
 
 [nix flake]: https://nixos.org/manual/nix/stable/command-ref/new-cli/nix3-flake
 
